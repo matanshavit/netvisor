@@ -5,7 +5,8 @@
 		BaseEdge,
 		EdgeLabel,
 		getBezierPath,
-		getStraightPath
+		getStraightPath,
+		useSvelteFlow
 	} from '@xyflow/svelte';
 	import {
 		topology,
@@ -20,6 +21,9 @@
 	import { edgeTypes } from '$lib/shared/stores/metadata';
 	import WaypointHandle from './WaypointHandle.svelte';
 	import AddWaypointIndicator from './AddWaypointIndicator.svelte';
+
+	// Get viewport methods for coordinate transformation
+	const { screenToFlowPosition, flowToScreenPosition } = useSvelteFlow();
 
 	let {
 		id,
@@ -51,12 +55,17 @@
 		sourceX: number,
 		sourceY: number,
 		targetX: number,
-		targetY: number
+		targetY: number,
+		isMultiHop: boolean,
+		offset: number
 	): string {
 		if (waypoints.length === 0) {
 			// No waypoints, return empty string to use default path
 			return '';
 		}
+
+		// For multi-hop edges, adjust first and last segments to respect offset
+		// This maintains compatibility with existing multi-hop routing
 
 		// Build path through: source → waypoint1 → ... → waypointN → target
 		const points = [
@@ -143,10 +152,20 @@
 	let [edgePath, labelX, labelY] = $derived.by(() => {
 		// Check if this edge has custom waypoints (access store reactively)
 		const waypoints = $edgeWaypoints[id]?.waypoints || [];
+		const isMultiHop = (edgeData.is_multi_hop as boolean) || false;
+		const offset = calculateDynamicOffset(isMultiHop);
 
 		if (waypoints.length > 0) {
 			// Calculate custom path through waypoints
-			const customPath = calculatePathWithWaypoints(waypoints, sourceX, sourceY, targetX, targetY);
+			const customPath = calculatePathWithWaypoints(
+				waypoints,
+				sourceX,
+				sourceY,
+				targetX,
+				targetY,
+				isMultiHop,
+				offset
+			);
 
 			// Calculate label position at midpoint of path
 			// Use middle waypoint if odd number, or between middle two if even
@@ -168,8 +187,6 @@
 		}
 
 		// No waypoints: use existing automatic routing logic
-		const isMultiHop = (edgeData.is_multi_hop as boolean) || false;
-		const offset = calculateDynamicOffset(isMultiHop);
 
 		const basePathProperties = {
 			sourceX,
@@ -227,10 +244,6 @@
 	// Waypoint interaction state
 	let isHoveringEdge = $state(false);
 	let draggingWaypointId = $state<string | null>(null);
-	let dragStartWpX = 0;
-	let dragStartWpY = 0;
-	let dragOffsetWpX = 0;
-	let dragOffsetWpY = 0;
 
 	// Get current waypoints for this edge
 	let currentWaypoints = $derived($edgeWaypoints[id]?.waypoints || []);
@@ -258,15 +271,8 @@
 
 	// Waypoint drag handlers
 	function handleWaypointDragStart(waypointId: string, event: MouseEvent) {
+		event.preventDefault();
 		draggingWaypointId = waypointId;
-
-		const waypoint = currentWaypoints.find((wp) => wp.id === waypointId);
-		if (!waypoint) return;
-
-		dragStartWpX = event.clientX;
-		dragStartWpY = event.clientY;
-		dragOffsetWpX = waypoint.x;
-		dragOffsetWpY = waypoint.y;
 
 		// Add global mouse event listeners
 		document.addEventListener('mousemove', handleWaypointDrag);
@@ -276,11 +282,11 @@
 	function handleWaypointDrag(event: MouseEvent) {
 		if (!draggingWaypointId) return;
 
-		const deltaX = event.clientX - dragStartWpX;
-		const deltaY = event.clientY - dragStartWpY;
+		// Convert screen coordinates to flow coordinates
+		const flowPos = screenToFlowPosition({ x: event.clientX, y: event.clientY });
 
-		// Update waypoint position
-		updateWaypoint(id, draggingWaypointId, dragOffsetWpX + deltaX, dragOffsetWpY + deltaY);
+		// Update waypoint position in flow space
+		updateWaypoint(id, draggingWaypointId, flowPos.x, flowPos.y);
 	}
 
 	function handleWaypointDragEnd() {

@@ -9,7 +9,13 @@
 	} from '@xyflow/svelte';
 	import { type Node, type Edge } from '@xyflow/svelte';
 	import '@xyflow/svelte/dist/style.css';
-	import { optionsPanelExpanded, selectedEdge, selectedNode, topology } from '../store';
+	import {
+		optionsPanelExpanded,
+		selectedEdge,
+		selectedNode,
+		topology,
+		edgeWaypoints
+	} from '../store';
 	import { edgeTypes } from '$lib/shared/stores/metadata';
 	import { pushError } from '$lib/shared/stores/feedback';
 
@@ -39,9 +45,11 @@
 		await loadTopologyData();
 	});
 
-	$: if ($topology?.edges || $topology?.nodes) {
-		void loadTopologyData();
-	}
+	$effect(() => {
+		if ($topology?.edges || $topology?.nodes) {
+			void loadTopologyData();
+		}
+	});
 
 	async function loadTopologyData() {
 		try {
@@ -123,6 +131,85 @@
 		selectedNode.set(null);
 		optionsPanelExpanded.set(true);
 	}
+
+	// Track previous node positions for waypoint adjustment
+	let previousNodePositions = $state<Map<string, { x: number; y: number }>>(new Map());
+
+	// Initialize previous positions when nodes load
+	$effect(() => {
+		if ($nodes.length > 0 && previousNodePositions.size === 0) {
+			$nodes.forEach((node) => {
+				previousNodePositions.set(node.id, { x: node.position.x, y: node.position.y });
+			});
+		}
+	});
+
+	// Handle node drag stop to update connected waypoints
+	function onNodeDragStop({
+		targetNode
+	}: {
+		targetNode: Node | null;
+		nodes: Node[];
+		event: MouseEvent | TouchEvent;
+	}) {
+		if (!targetNode) return;
+
+		const nodeId = targetNode.id;
+		const newPos = targetNode.position;
+		const oldPos = previousNodePositions.get(nodeId);
+
+		if (!oldPos) {
+			// Initialize position if not tracked yet
+			previousNodePositions.set(nodeId, newPos);
+			return;
+		}
+
+		// Calculate delta
+		const deltaX = newPos.x - oldPos.x;
+		const deltaY = newPos.y - oldPos.y;
+
+		// Skip if no movement
+		if (deltaX === 0 && deltaY === 0) return;
+
+		// Update waypoints for edges connected to this node
+		edgeWaypoints.update((store) => {
+			Object.values(store).forEach((edgeData) => {
+				if (edgeData.sourceNodeId === nodeId || edgeData.targetNodeId === nodeId) {
+					// Move all waypoints by delta
+					edgeData.waypoints.forEach((waypoint) => {
+						waypoint.x += deltaX;
+						waypoint.y += deltaY;
+					});
+				}
+			});
+			return store;
+		});
+
+		// Update previous position
+		previousNodePositions.set(nodeId, newPos);
+	}
+
+	// Clean up waypoints for edges that no longer exist
+	function cleanupOrphanedWaypoints(currentEdges: Edge[]) {
+		const currentEdgeIds = new Set(currentEdges.map((e) => e.id));
+
+		edgeWaypoints.update((store) => {
+			// Remove waypoints for edges that no longer exist
+			Object.keys(store).forEach((edgeId) => {
+				if (!currentEdgeIds.has(edgeId)) {
+					delete store[edgeId];
+				}
+			});
+			return store;
+		});
+	}
+
+	// Call cleanup after edges are loaded
+	$effect(() => {
+		if ($edges.length > 0) {
+			cleanupOrphanedWaypoints($edges);
+		}
+	});
 </script>
 
 <div class="h-[calc(100vh-150px)] w-full overflow-hidden rounded-2xl border border-gray-700">
@@ -133,6 +220,7 @@
 		edgeTypes={customEdgeTypes}
 		onedgeclick={onEdgeClick}
 		onnodeclick={onNodeClick}
+		onnodedragstop={onNodeDragStop}
 		fitView
 		noPanClass="nopan"
 		snapGrid={[25, 25]}
