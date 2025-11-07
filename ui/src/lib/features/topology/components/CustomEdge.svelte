@@ -7,8 +7,8 @@
 		getBezierPath,
 		getStraightPath
 	} from '@xyflow/svelte';
-	import { topology, topologyOptions } from '../store';
-	import type { TopologyEdge } from '../types/base';
+	import { topology, topologyOptions, edgeWaypoints } from '../store';
+	import type { TopologyEdge, Waypoint } from '../types/base';
 	import { edgeTypes } from '$lib/shared/stores/metadata';
 
 	let {
@@ -34,6 +34,54 @@
 	const edgeTypeMetadata = edgeTypes.getMetadata(edgeData.edge_type);
 
 	let hideEdge = $derived($topologyOptions.hide_edge_types.includes(edgeData.edge_type));
+
+	// Calculate path through waypoints using smooth curves
+	function calculatePathWithWaypoints(
+		waypoints: Waypoint[],
+		sourceX: number,
+		sourceY: number,
+		targetX: number,
+		targetY: number
+	): string {
+		if (waypoints.length === 0) {
+			// No waypoints, return empty string to use default path
+			return '';
+		}
+
+		// Build path through: source → waypoint1 → ... → waypointN → target
+		const points = [
+			{ x: sourceX, y: sourceY },
+			...waypoints.map((wp) => ({ x: wp.x, y: wp.y })),
+			{ x: targetX, y: targetY }
+		];
+
+		// Create smooth path through points using quadratic bezier curves
+		let pathData = `M ${points[0].x} ${points[0].y}`;
+
+		for (let i = 1; i < points.length; i++) {
+			const current = points[i];
+
+			if (i === points.length - 1) {
+				// Last segment: just line to target
+				pathData += ` L ${current.x} ${current.y}`;
+			} else {
+				// Create smooth curve through waypoint
+				const next = points[i + 1];
+
+				// Calculate control point for smooth curve
+				const controlX = current.x;
+				const controlY = current.y;
+
+				// Quadratic curve to midpoint between current and next
+				const midX = (current.x + next.x) / 2;
+				const midY = (current.y + next.y) / 2;
+
+				pathData += ` Q ${controlX} ${controlY}, ${midX} ${midY}`;
+			}
+		}
+
+		return pathData;
+	}
 
 	// Calculate dynamic offset for multi-hop edges
 	function calculateDynamicOffset(isMultiHop: boolean): number {
@@ -83,6 +131,33 @@
 	}
 
 	let [edgePath, labelX, labelY] = $derived.by(() => {
+		// Check if this edge has custom waypoints (access store reactively)
+		const waypoints = $edgeWaypoints[id]?.waypoints || [];
+
+		if (waypoints.length > 0) {
+			// Calculate custom path through waypoints
+			const customPath = calculatePathWithWaypoints(waypoints, sourceX, sourceY, targetX, targetY);
+
+			// Calculate label position at midpoint of path
+			// Use middle waypoint if odd number, or between middle two if even
+			let labelPoint;
+			if (waypoints.length % 2 === 1) {
+				// Odd number: use middle waypoint
+				labelPoint = waypoints[Math.floor(waypoints.length / 2)];
+			} else {
+				// Even number: midpoint between two middle waypoints
+				const mid1 = waypoints[waypoints.length / 2 - 1];
+				const mid2 = waypoints[waypoints.length / 2];
+				labelPoint = {
+					x: (mid1.x + mid2.x) / 2,
+					y: (mid1.y + mid2.y) / 2
+				};
+			}
+
+			return [customPath, labelPoint.x, labelPoint.y];
+		}
+
+		// No waypoints: use existing automatic routing logic
 		const isMultiHop = (edgeData.is_multi_hop as boolean) || false;
 		const offset = calculateDynamicOffset(isMultiHop);
 

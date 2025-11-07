@@ -1,7 +1,13 @@
 import { get, writable } from 'svelte/store';
 import { api } from '../../shared/utils/api';
 import { type Edge, type Node } from '@xyflow/svelte';
-import { EdgeHandle, type TopologyResponse, type TopologyOptions, type WaypointsStore, type Waypoint } from './types/base';
+import {
+	EdgeHandle,
+	type TopologyResponse,
+	type TopologyOptions,
+	type WaypointsStore,
+	type Waypoint
+} from './types/base';
 import { networks } from '../networks/store';
 import deepmerge from 'deepmerge';
 import { browser } from '$app/environment';
@@ -192,7 +198,12 @@ export function getNextHandle(currentHandle: EdgeHandle): EdgeHandle {
 }
 
 // Waypoint manipulation helper functions
-export function addWaypoint(edgeId: string, waypoint: Waypoint, sourceNodeId: string, targetNodeId: string) {
+export function addWaypoint(
+	edgeId: string,
+	waypoint: Waypoint,
+	sourceNodeId: string,
+	targetNodeId: string
+) {
 	edgeWaypoints.update((store) => {
 		const existing = store[edgeId];
 
