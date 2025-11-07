@@ -113,3 +113,21 @@ export interface TopologyOptions {
 	hide_edge_types: string[];
 	request_options: TopologyRequestOptions;
 }
+
+// Waypoint types for manual edge path customization
+export interface Waypoint {
+	id: string;                    // Unique identifier for the waypoint
+	x: number;                     // X coordinate in diagram space
+	y: number;                     // Y coordinate in diagram space
+}
+
+export interface EdgeWaypoints {
+	edgeId: string;                // The edge this applies to (matches edge.id)
+	waypoints: Waypoint[];         // Array of waypoints in order
+	sourceNodeId: string;          // To track node movement
+	targetNodeId: string;          // To track node movement
+}
+
+export interface WaypointsStore {
+	[edgeId: string]: EdgeWaypoints;
+}
