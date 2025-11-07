@@ -7,9 +7,19 @@
 		getBezierPath,
 		getStraightPath
 	} from '@xyflow/svelte';
-	import { topology, topologyOptions, edgeWaypoints } from '../store';
+	import {
+		topology,
+		topologyOptions,
+		edgeWaypoints,
+		selectedEdge,
+		addWaypoint,
+		updateWaypoint,
+		removeWaypoint
+	} from '../store';
 	import type { TopologyEdge, Waypoint } from '../types/base';
 	import { edgeTypes } from '$lib/shared/stores/metadata';
+	import WaypointHandle from './WaypointHandle.svelte';
+	import AddWaypointIndicator from './AddWaypointIndicator.svelte';
 
 	let {
 		id,
@@ -213,10 +223,118 @@
 	function onDragEnd() {
 		isDragging = false;
 	}
+
+	// Waypoint interaction state
+	let isHoveringEdge = $state(false);
+	let draggingWaypointId = $state<string | null>(null);
+	let dragStartWpX = 0;
+	let dragStartWpY = 0;
+	let dragOffsetWpX = 0;
+	let dragOffsetWpY = 0;
+
+	// Get current waypoints for this edge
+	let currentWaypoints = $derived($edgeWaypoints[id]?.waypoints || []);
+
+	// Calculate add-waypoint indicator positions (every ~100px along path)
+	let addWaypointPositions = $derived.by(() => {
+		// Only show if this edge is selected and hovering
+		if ($selectedEdge?.id !== id || !isHoveringEdge) return [];
+
+		// For MVP, place indicators at regular intervals along straight line from source to target
+		const positions: { x: number; y: number; index: number }[] = [];
+		const numIndicators = 3; // Show 3 add-waypoint indicators
+
+		for (let i = 1; i <= numIndicators; i++) {
+			const t = i / (numIndicators + 1); // Fraction along path
+			positions.push({
+				x: sourceX + (targetX - sourceX) * t,
+				y: sourceY + (targetY - sourceY) * t,
+				index: i - 1
+			});
+		}
+
+		return positions;
+	});
+
+	// Waypoint drag handlers
+	function handleWaypointDragStart(waypointId: string, event: MouseEvent) {
+		draggingWaypointId = waypointId;
+
+		const waypoint = currentWaypoints.find((wp) => wp.id === waypointId);
+		if (!waypoint) return;
+
+		dragStartWpX = event.clientX;
+		dragStartWpY = event.clientY;
+		dragOffsetWpX = waypoint.x;
+		dragOffsetWpY = waypoint.y;
+
+		// Add global mouse event listeners
+		document.addEventListener('mousemove', handleWaypointDrag);
+		document.addEventListener('mouseup', handleWaypointDragEnd);
+	}
+
+	function handleWaypointDrag(event: MouseEvent) {
+		if (!draggingWaypointId) return;
+
+		const deltaX = event.clientX - dragStartWpX;
+		const deltaY = event.clientY - dragStartWpY;
+
+		// Update waypoint position
+		updateWaypoint(id, draggingWaypointId, dragOffsetWpX + deltaX, dragOffsetWpY + deltaY);
+	}
+
+	function handleWaypointDragEnd() {
+		draggingWaypointId = null;
+		document.removeEventListener('mousemove', handleWaypointDrag);
+		document.removeEventListener('mouseup', handleWaypointDragEnd);
+	}
+
+	function handleAddWaypoint(position: { x: number; y: number; index: number }) {
+		const waypointId = `wp-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+
+		// Get source and target node IDs from edge data
+		const sourceNodeId = edgeData.source as string;
+		const targetNodeId = edgeData.target as string;
+
+		addWaypoint(id, { id: waypointId, x: position.x, y: position.y }, sourceNodeId, targetNodeId);
+	}
+
+	function handleDeleteWaypoint(waypointId: string) {
+		removeWaypoint(id, waypointId);
+	}
 </script>
 
 {#if !hideEdge}
-	<BaseEdge path={edgePath} {markerEnd} {markerStart} {style} {id} />
+	<!-- Edge path with hover detection -->
+	<g
+		role="presentation"
+		onmouseenter={() => (isHoveringEdge = true)}
+		onmouseleave={() => (isHoveringEdge = false)}
+	>
+		<BaseEdge path={edgePath} {markerEnd} {markerStart} {style} {id} />
+	</g>
+
+	<!-- Show waypoint handles if edge is selected -->
+	{#if $selectedEdge?.id === id}
+		{#each currentWaypoints as waypoint (waypoint.id)}
+			<WaypointHandle
+				x={waypoint.x}
+				y={waypoint.y}
+				isDragging={draggingWaypointId === waypoint.id}
+				onDragStart={(event) => handleWaypointDragStart(waypoint.id, event)}
+				onDelete={() => handleDeleteWaypoint(waypoint.id)}
+			/>
+		{/each}
+
+		<!-- Show add-waypoint indicators on hover -->
+		{#each addWaypointPositions as position (position.index)}
+			<AddWaypointIndicator
+				x={position.x}
+				y={position.y}
+				onClick={() => handleAddWaypoint(position)}
+			/>
+		{/each}
+	{/if}
 
 	{#if label}
 		<EdgeLabel x={labelX + labelOffsetX} y={labelY + labelOffsetY} style="background: none;">
