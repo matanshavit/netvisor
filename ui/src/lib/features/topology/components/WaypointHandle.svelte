@@ -21,6 +21,7 @@
     transform: translate(-50%, -50%);
     cursor: {isDragging ? 'grabbing' : 'grab'};
     z-index: 1000;
+    transition: {isDragging ? 'none' : 'left 0.1s ease-out, top 0.1s ease-out'};
   "
 	role="button"
 	tabindex="0"

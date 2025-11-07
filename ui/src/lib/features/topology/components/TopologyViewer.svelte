@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { writable } from 'svelte/store';
+	import { writable, get } from 'svelte/store';
 	import {
 		SvelteFlow,
 		Controls,
@@ -14,7 +14,8 @@
 		selectedEdge,
 		selectedNode,
 		topology,
-		edgeWaypoints
+		edgeWaypoints,
+		clearEdgeWaypoints
 	} from '../store';
 	import { edgeTypes } from '$lib/shared/stores/metadata';
 	import { pushError } from '$lib/shared/stores/feedback';
@@ -209,6 +210,23 @@
 		if ($edges.length > 0) {
 			cleanupOrphanedWaypoints($edges);
 		}
+	});
+
+	// Keyboard handler for deleting waypoints
+	function handleKeyDown(event: KeyboardEvent) {
+		if (event.key === 'Delete' || event.key === 'Backspace') {
+			const selected = get(selectedEdge);
+			if (selected && $edgeWaypoints[selected.id]?.waypoints.length > 0) {
+				event.preventDefault();
+				clearEdgeWaypoints(selected.id);
+			}
+		}
+	}
+
+	// Add keyboard event listener
+	$effect(() => {
+		window.addEventListener('keydown', handleKeyDown);
+		return () => window.removeEventListener('keydown', handleKeyDown);
 	});
 </script>
 

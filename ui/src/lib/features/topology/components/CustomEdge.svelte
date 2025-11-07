@@ -23,7 +23,7 @@
 	import AddWaypointIndicator from './AddWaypointIndicator.svelte';
 
 	// Get viewport methods for coordinate transformation
-	const { screenToFlowPosition, flowToScreenPosition } = useSvelteFlow();
+	const { screenToFlowPosition } = useSvelteFlow();
 
 	let {
 		id,
@@ -55,17 +55,12 @@
 		sourceX: number,
 		sourceY: number,
 		targetX: number,
-		targetY: number,
-		isMultiHop: boolean,
-		offset: number
+		targetY: number
 	): string {
 		if (waypoints.length === 0) {
 			// No waypoints, return empty string to use default path
 			return '';
 		}
-
-		// For multi-hop edges, adjust first and last segments to respect offset
-		// This maintains compatibility with existing multi-hop routing
 
 		// Build path through: source → waypoint1 → ... → waypointN → target
 		const points = [
@@ -157,15 +152,7 @@
 
 		if (waypoints.length > 0) {
 			// Calculate custom path through waypoints
-			const customPath = calculatePathWithWaypoints(
-				waypoints,
-				sourceX,
-				sourceY,
-				targetX,
-				targetY,
-				isMultiHop,
-				offset
-			);
+			const customPath = calculatePathWithWaypoints(waypoints, sourceX, sourceY, targetX, targetY);
 
 			// Calculate label position at midpoint of path
 			// Use middle waypoint if odd number, or between middle two if even
@@ -317,6 +304,18 @@
 		onmouseenter={() => (isHoveringEdge = true)}
 		onmouseleave={() => (isHoveringEdge = false)}
 	>
+		<!-- Add selection highlight path underneath main path -->
+		{#if $selectedEdge?.id === id}
+			<path
+				d={edgePath}
+				fill="none"
+				stroke="#3b82f6"
+				stroke-width="6"
+				opacity="0.3"
+				pointer-events="none"
+			/>
+		{/if}
+
 		<BaseEdge path={edgePath} {markerEnd} {markerStart} {style} {id} />
 	</g>
 
